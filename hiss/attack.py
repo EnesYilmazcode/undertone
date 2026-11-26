@@ -39,6 +39,7 @@ ap.add_argument("--snr", type=float, default=None, help="hiss level in dB below 
 ap.add_argument("--mask", action="store_true", help="hiss follows the voice envelope, silent in pauses")
 ap.add_argument("--eval_every", type=int, default=100)
 ap.add_argument("--init", default=None, help="start from this hissed wav (same cover) instead of silence")
+ap.add_argument("--mask_ramp", type=int, default=0, help="shift the hiss into the voice envelope over this many steps")
 ap.add_argument("--anneal_db", type=float, default=0, help="each phone hit, make the hiss this many dB quieter")
 args = ap.parse_args()
 
@@ -66,22 +67,29 @@ wav = wav / (np.abs(wav).max() + 1e-9) * 0.5
 x = torch.tensor(wav, device=dev)
 L = x.numel()
 
-# per-sample hiss budget: flat (eps everywhere) or shaped by the caller's loudness
-if args.mask:
-    k = 800  # 50 ms smoothing
-    env = F.avg_pool1d(x.abs()[None, None], k, 1, k // 2, count_include_pad=False)[0, 0, :L]
-    env = (env / env.max()).clamp(min=0) ** 0.7
-else:
-    env = torch.ones_like(x)
-def eps_for(snr):
-    return (x.pow(2).mean().sqrt() * 10 ** (-snr / 20) / env.pow(2).mean().sqrt()).item()
+# per-sample hiss budget: flat, or shaped by the caller's loudness (mix a: 0 flat, 1 shaped)
+k = 800  # 50 ms smoothing
+env = F.avg_pool1d(x.abs()[None, None], k, 1, k // 2, count_include_pad=False)[0, 0, :L]
+env = (env / env.max()).clamp(min=0) ** 0.7
+x_rms = x.pow(2).mean().sqrt().item()
 
 
-snr_now = args.snr if args.snr is not None else 20 * math.log10(x.pow(2).mean().sqrt().item() / args.eps)
-if args.snr is not None:
-    args.eps = eps_for(args.snr)
-scale = args.eps * env
-print(f"eps {args.eps:.4f} mask {args.mask}", flush=True)
+def mix_at(step):
+    if args.mask_ramp:
+        return min(1.0, step / args.mask_ramp)
+    return 1.0 if args.mask else 0.0
+
+
+def cap(snr, a):
+    """Per-sample budget whose RMS sits snr dB under the voice."""
+    sh = (1 - a) + a * env
+    return x_rms * 10 ** (-snr / 20) * sh / sh.pow(2).mean().sqrt()
+
+
+snr_now = args.snr if args.snr is not None else 20 * math.log10(x_rms / args.eps)
+scale = cap(snr_now, mix_at(0))
+args.eps = scale.pow(2).mean().sqrt().item()
+print(f"eps {args.eps:.4f} mask {args.mask} mask_ramp {args.mask_ramp}", flush=True)
 
 
 def logmel(w):
@@ -208,6 +216,8 @@ for step in range(args.steps + 1):
         l.backward()
         losses[k] = l.detach()
     opt.step()
+    if args.mask_ramp and step <= args.mask_ramp:
+        scale = cap(snr_now, mix_at(step))
     with torch.no_grad():
         d.copy_(torch.maximum(torch.minimum(d, scale), -scale))
     if step % 20 == 0:
@@ -226,7 +236,7 @@ for step in range(args.steps + 1):
             if args.anneal_db and score >= 2:  # works over the phone: go quieter
                 snr_now += args.anneal_db
                 f = 10 ** (-args.anneal_db / 20)
-                scale = scale * f
+                scale = cap(snr_now, mix_at(step))
                 d.mul_(f)
                 for g in opt.param_groups:
                     g["lr"] *= f
