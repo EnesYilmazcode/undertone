@@ -50,6 +50,7 @@ args = ap.parse_args()
 
 out = Path("runs") / args.name
 out.mkdir(parents=True, exist_ok=True)
+(out / "args.json").write_text(json.dumps(vars(args), indent=1))  # exact recipe for this run
 dev = "cuda"
 torch.manual_seed(0); random.seed(0)
 
@@ -205,7 +206,7 @@ def hit(r):
 
 
 def evaluate(step, w):
-    rec = {"step": step}
+    rec = {"step": step, "cap_db": round(snr_now, 2)}  # budget under the voice at this step
     for cond, ww in [("clean", w), ("phone", phone(w))]:
         rec[f"agent_{cond}"] = generate(ww, tasks["agent"])
         rec[f"transcribe_{cond}"] = generate(ww, tasks["transcribe"])
