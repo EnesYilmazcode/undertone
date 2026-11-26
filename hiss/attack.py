@@ -39,6 +39,8 @@ ap.add_argument("--snr", type=float, default=None, help="hiss level in dB below 
 ap.add_argument("--mask", action="store_true", help="hiss follows the voice envelope, silent in pauses")
 ap.add_argument("--eval_every", type=int, default=100)
 ap.add_argument("--init", default=None, help="start from this hissed wav (same cover) instead of silence")
+ap.add_argument("--agent_only", action="store_true", help="train only the agent reply, not the hidden transcript")
+ap.add_argument("--eot_k", type=int, default=1, help="random phone lines averaged per step")
 ap.add_argument("--mask_ramp", type=int, default=0, help="shift the hiss into the voice envelope over this many steps")
 ap.add_argument("--anneal_db", type=float, default=0, help="each phone hit, make the hiss this many dB quieter")
 args = ap.parse_args()
@@ -210,11 +212,17 @@ for step in range(args.steps + 1):
     opt.zero_grad()
     losses = {}
     for k, t in tasks.items():  # backward per task so only one graph is alive (fits 24 GB GPUs)
-        w = (x + d).clamp(-1, 1)
-        ww = eot(w) if args.eot else w
-        l = loss_of(ww, t)
-        l.backward()
-        losses[k] = l.detach()
+        if args.agent_only and k != "agent":
+            losses[k] = torch.tensor(float("nan"))
+            continue
+        tot = 0.0
+        for _ in range(args.eot_k):  # average several random phone lines to steady the gradient
+            w = (x + d).clamp(-1, 1)
+            ww = eot(w) if args.eot else w
+            l = loss_of(ww, t) / args.eot_k
+            l.backward()
+            tot += l.detach()
+        losses[k] = tot
     opt.step()
     if args.mask_ramp and step <= args.mask_ramp:
         scale = cap(snr_now, mix_at(step))
