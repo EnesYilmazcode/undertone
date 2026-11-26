@@ -1,0 +1,12 @@
+__pycache__/
+*.pyc
+.env
+# third-party reference media (Yoav Ravid's post video) stays local
+reference/
+# raw 48 kHz test clips are large; the listening page has compressed copies
+voice/clips/
+results/overnight.out
+results/progress.log
+results/pass_errors.txt
+hiss/runs/
+*.pt
