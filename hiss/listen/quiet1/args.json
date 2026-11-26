@@ -1,0 +1,23 @@
+{
+ "cover": "cover.wav",
+ "cover_text": "Hey there, I bought a pair of running shoes and they're a size too small. How do I exchange them?",
+ "name": "quiet1",
+ "eps": 0.02,
+ "steps": 6000,
+ "lr": 0.02,
+ "eot": true,
+ "snr": 30.4,
+ "mask": false,
+ "eval_every": 250,
+ "init": "init.wav",
+ "agent_only": true,
+ "robust_k": 8,
+ "whisper_w": 1.0,
+ "eot_noise": [
+  35.0,
+  50.0
+ ],
+ "eot_k": 4,
+ "mask_ramp": 0,
+ "anneal_db": 0.5
+}
