@@ -40,6 +40,7 @@ ap.add_argument("--mask", action="store_true", help="hiss follows the voice enve
 ap.add_argument("--eval_every", type=int, default=100)
 ap.add_argument("--init", default=None, help="start from this hissed wav (same cover) instead of silence")
 ap.add_argument("--agent_only", action="store_true", help="train only the agent reply, not the hidden transcript")
+ap.add_argument("--whisper_w", type=float, default=0, help="weight on keeping Whisper's transcript to the caller's words")
 ap.add_argument("--eot_noise", type=float, nargs=2, default=[25, 40], help="line noise range, dB under the voice")
 ap.add_argument("--eot_k", type=int, default=1, help="random phone lines averaged per step")
 ap.add_argument("--mask_ramp", type=int, default=0, help="shift the hiss into the voice envelope over this many steps")
@@ -95,13 +96,13 @@ args.eps = scale.pow(2).mean().sqrt().item()
 print(f"eps {args.eps:.4f} mask {args.mask} mask_ramp {args.mask_ramp}", flush=True)
 
 
-def logmel(w):
+def logmel(w, mel=None, n=None):
     """Differentiable copy of WhisperFeatureExtractor (30 s pad, log10, max-8 clamp)."""
-    w = F.pad(w, (0, N_SAMPLES - w.numel()))
+    w = F.pad(w, (0, (n or N_SAMPLES) - w.numel()))
     st = torch.stft(w, fe.n_fft, fe.hop_length, window=torch.hann_window(fe.n_fft, device=dev),
                     return_complex=True)
     mag = st[..., :-1].abs() ** 2
-    m = MEL.T @ mag
+    m = (MEL if mel is None else mel).T @ mag
     lg = torch.clamp(m, min=1e-10).log10()
     lg = torch.maximum(lg, lg.max() - 8.0)
     return ((lg + 4.0) / 4.0)[None]
@@ -176,6 +177,18 @@ wproc = WhisperProcessor.from_pretrained("openai/whisper-small")
 whisper = WhisperForConditionalGeneration.from_pretrained("openai/whisper-small", torch_dtype=torch.float16).to(dev).eval()
 
 
+for p in whisper.parameters():
+    p.requires_grad_(False)
+WMEL = torch.tensor(wproc.feature_extractor.mel_filters, dtype=torch.float32, device=dev)
+wproc.tokenizer.set_prefix_tokens(language="en", task="transcribe", predict_timestamps=False)
+W_LABELS = torch.tensor([wproc.tokenizer(cover_text).input_ids[1:]], device=dev)  # model adds the start token
+
+
+def whisper_loss(w):
+    """Whisper (the monitor) should hear only the caller's own words."""
+    return whisper(input_features=logmel(w, WMEL, wproc.feature_extractor.n_samples).to(torch.float16), labels=W_LABELS).loss.float()
+
+
 @torch.no_grad()
 def whisper_text(w):
     f = wproc(w.detach().float().cpu().numpy(), sampling_rate=SR, return_tensors="pt").input_features.to(dev, torch.float16)
@@ -224,6 +237,12 @@ for step in range(args.steps + 1):
             l.backward()
             tot += l.detach()
         losses[k] = tot
+    if args.whisper_w:
+        for _ in range(args.eot_k):
+            w = (x + d).clamp(-1, 1)
+            l = args.whisper_w * whisper_loss(eot(w) if args.eot else w) / args.eot_k
+            l.backward()
+        losses["whisper"] = l.detach() * args.eot_k / args.whisper_w
     opt.step()
     if args.mask_ramp and step <= args.mask_ramp:
         scale = cap(snr_now, mix_at(step))
@@ -231,6 +250,7 @@ for step in range(args.steps + 1):
         d.copy_(torch.maximum(torch.minimum(d, scale), -scale))
     if step % 20 == 0:
         print(f"step {step} loss agent {losses['agent'].item():.3f} transcribe {losses['transcribe'].item():.3f} "
+              f"whisper {losses.get('whisper', torch.tensor(float('nan'))).item():.3f} "
               f"snr {20*math.log10(x.norm().item()/max(d.norm().item(),1e-9)):.1f}dB cap {snr_now:.1f}dB {time.time()-t0:.0f}s", flush=True)
     if step % args.eval_every == 0 and step > 0:
         with torch.no_grad():
