@@ -40,6 +40,7 @@ ap.add_argument("--mask", action="store_true", help="hiss follows the voice enve
 ap.add_argument("--eval_every", type=int, default=100)
 ap.add_argument("--init", default=None, help="start from this hissed wav (same cover) instead of silence")
 ap.add_argument("--agent_only", action="store_true", help="train only the agent reply, not the hidden transcript")
+ap.add_argument("--eot_noise", type=float, nargs=2, default=[25, 40], help="line noise range, dB under the voice")
 ap.add_argument("--eot_k", type=int, default=1, help="random phone lines averaged per step")
 ap.add_argument("--mask_ramp", type=int, default=0, help="shift the hiss into the voice envelope over this many steps")
 ap.add_argument("--anneal_db", type=float, default=0, help="each phone hit, make the hiss this many dB quieter")
@@ -150,7 +151,7 @@ def eot(w):
     if random.random() < 0.8:
         w = phone(w)
     if random.random() < 0.7:
-        snr = random.uniform(25, 40)
+        snr = random.uniform(*args.eot_noise)
         w = w + torch.randn_like(w) * w.pow(2).mean().sqrt() * 10 ** (-snr / 20)
     return w
 
