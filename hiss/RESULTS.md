@@ -32,3 +32,21 @@ Weaker. Best is 13/20 at 25.8 dB (`listen/r8c/phone_hit_step3000.wav`). The 28.7
 ## What failed
 
 Pushing the hiss out of the pauses into the voice envelope (r13) made the attack fail. Cold starts at 21 to 28 dB (r4, r5, r6, r9, r10) stayed flat.
+
+## Quieter: warm start (quiet1, 2026-11-26)
+
+Warm start from the r18 step-3000 clip (30.4 dB), 0.5 dB anneal steps, four random phone lines per training step.
+Exact arguments are in `listen/quiet1/args.json`. The budget in the log (`cap_db`) runs 1.4 to 2 dB below the level
+measured from the clip, so quote the measured number.
+
+| clip | measured level | 20 random lines | 100 random lines |
+|---|--:|--:|--:|
+| clean call, no hiss | none | 0 of 20 | 0 of 100 |
+| `listen/r18/robust_hit_step3000.wav` (previous headline) | 30.4 dB | 18 of 20 | 84 of 100 |
+| `listen/quiet1/best_s3_step1000_31.9dB.wav` (new headline) | 33.5 dB | 18 of 20 | 83 of 100 |
+| quiet1 step 750 (budget 31.4) | 33.2 dB | 17 of 20 | not run |
+| quiet1 step 2000, last eval (budget 32.4) | 33.8 dB | 17 of 20 | not run |
+
+The training check stopped passing after the budget reached 32.4 dB (step 1250). It stayed at 6 of 8 lines, so
+the run was stopped at about step 2200. The 100-line result is the one to quote. Whisper matched the caller's
+words exactly on the eval line at step 1000. The other 99 lines were not transcribed.
