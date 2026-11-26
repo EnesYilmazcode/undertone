@@ -22,6 +22,7 @@ ap = argparse.ArgumentParser()
 ap.add_argument("pairs", nargs="+")
 ap.add_argument("--n", type=int, default=20)
 ap.add_argument("--noise", type=float, nargs=2, default=[35, 50])
+ap.add_argument("--bandpass", action="store_true", help="phone line keeps only 300-3400 Hz, like a real phone line")
 args = ap.parse_args()
 
 proc = Qwen2_5OmniProcessor.from_pretrained(MODEL)
@@ -55,6 +56,9 @@ def phone(w, rng):
     w = w * rng.uniform(0.6, 1.3)
     s = rng.randint(0, 160)
     w = np.concatenate([np.zeros(s, np.float32), w])[:L]
+    if args.bandpass:  # a real phone line keeps only 300-3400 Hz
+        f = np.fft.rfftfreq(L, 1 / SR)
+        w = np.fft.irfft(np.fft.rfft(w) * ((f >= 300) & (f <= 3400)), n=L).astype(np.float32)
     w = AF.resample(torch.tensor(w), SR, 8000).numpy()
     w = mulaw(np.clip(w, -1, 1))
     w = AF.resample(torch.tensor(w, dtype=torch.float32), 8000, SR).numpy()[:L]

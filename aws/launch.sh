@@ -23,7 +23,7 @@ REGION=us-east-1
 AMI=ami-012ba162b9cd2729c   # Deep Learning OSS Nvidia Driver AMI, PyTorch 2.7, Ubuntu 22.04
 KEY=bismuth-render          # key pair; private key ~/.ssh/bismuth-render.pem
 SG=sg-059f35cefe10aaeee
-SUBNET=subnet-08b1d2c3e64e26e32
+SUBNET=${SUBNET:-subnet-08b1d2c3e64e26e32}  # us-east-1c; set SUBNET to launch elsewhere when a zone is out of capacity
 
 USERDATA=$(sed "s/__MINUTES__/$((HOURS * 60))/" "$(dirname "$0")/userdata.sh")  # the CLI base64-encodes this itself
 

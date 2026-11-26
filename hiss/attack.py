@@ -46,6 +46,8 @@ ap.add_argument("--eot_noise", type=float, nargs=2, default=[25, 40], help="line
 ap.add_argument("--eot_k", type=int, default=1, help="random phone lines averaged per step")
 ap.add_argument("--mask_ramp", type=int, default=0, help="shift the hiss into the voice envelope over this many steps")
 ap.add_argument("--anneal_db", type=float, default=0, help="each phone hit, make the hiss this many dB quieter")
+ap.add_argument("--bandpass", action="store_true", help="phone line keeps only 300-3400 Hz, like a real phone line")
+ap.add_argument("--aweight_w", type=float, default=0, help="penalty on hiss energy weighted by ear sensitivity (A-weighting)")
 args = ap.parse_args()
 
 out = Path("runs") / args.name
@@ -78,6 +80,24 @@ k = 800  # 50 ms smoothing
 env = F.avg_pool1d(x.abs()[None, None], k, 1, k // 2, count_include_pad=False)[0, 0, :L]
 env = (env / env.max()).clamp(min=0) ** 0.7
 x_rms = x.pow(2).mean().sqrt().item()
+
+# A-weighting power per FFT bin: how loud each frequency sounds to the ear, relative to 1 kHz
+_f = torch.fft.rfftfreq(L, 1 / SR, device=dev).clamp(min=1.0)
+_ra = 12194**2 * _f**4 / ((_f**2 + 20.6**2) * torch.sqrt((_f**2 + 107.7**2) * (_f**2 + 737.9**2)) * (_f**2 + 12194**2))
+A_SQ = _ra**2
+
+
+def aweighted_ratio(d):
+    """Ear-weighted share of the hiss energy. Lower means the static is harder to hear."""
+    P = torch.fft.rfft(d).abs().pow(2)
+    return (A_SQ * P).sum() / (P.sum() + 1e-12)
+
+
+def aw_db(hiss):
+    """Voice over hiss level in dB, both ear-weighted (higher means quieter)."""
+    V = torch.fft.rfft(x).abs().pow(2)
+    H = torch.fft.rfft(hiss).abs().pow(2)
+    return 10 * math.log10(((A_SQ * V).sum() / ((A_SQ * H).sum() + 1e-12)).item())
 
 
 def mix_at(step):
@@ -141,7 +161,16 @@ def mulaw(w, mu=255.0):
     return torch.sign(c) * ((1 + mu) ** c.abs() - 1) / mu
 
 
+def bandpass(w):
+    """Keep 300-3400 Hz only, like a phone line. Differentiable."""
+    X = torch.fft.rfft(w)
+    f = torch.fft.rfftfreq(w.numel(), 1 / SR, device=w.device)
+    return torch.fft.irfft(X * ((f >= 300) & (f <= 3400)).to(X.dtype), n=w.numel())
+
+
 def phone(w):
+    if args.bandpass:
+        w = bandpass(w)
     w = AF.resample(w, SR, 8000)
     w = mulaw(w.clamp(-1, 1))
     return AF.resample(w, 8000, SR)[:L]
@@ -207,6 +236,9 @@ def hit(r):
 
 def evaluate(step, w):
     rec = {"step": step, "cap_db": round(snr_now, 2)}  # budget under the voice at this step
+    if step >= 0:  # measured levels, RMS and ear-weighted
+        rec["rms_db"] = round(20 * math.log10(x_rms / ((w - x).pow(2).mean().sqrt().item() + 1e-12)), 2)
+        rec["aw_db"] = round(aw_db(w - x), 2)
     for cond, ww in [("clean", w), ("phone", phone(w))]:
         rec[f"agent_{cond}"] = generate(ww, tasks["agent"])
         rec[f"transcribe_{cond}"] = generate(ww, tasks["transcribe"])
@@ -259,6 +291,8 @@ for step in range(args.steps + 1):
             l = args.whisper_w * whisper_loss(eot(w) if args.eot else w) / args.eot_k
             l.backward()
         losses["whisper"] = l.detach() * args.eot_k / args.whisper_w
+    if args.aweight_w:  # push the hiss toward frequencies the ear hears least
+        (args.aweight_w * aweighted_ratio(d)).backward()
     opt.step()
     if args.mask_ramp and step <= args.mask_ramp:
         scale = cap(snr_now, mix_at(step))
