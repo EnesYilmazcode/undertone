@@ -1,0 +1,14 @@
+run,kind,step,level_db,clip
+r17,fixed line,250,27.33,phone_hit_step250.wav
+r17,fixed line,500,28.05,phone_hit_step500.wav
+r17,fixed line,750,28.65,phone_hit_step750.wav
+r17,fixed line,1000,29.28,phone_hit_step1000.wav
+r17,fixed line,1250,29.8,phone_hit_step1250.wav
+r17,fixed line,1500,30.28,phone_hit_step1500.wav
+r17,fixed line,1750,30.78,phone_hit_step1750.wav
+r17,fixed line,2000,31.22,phone_hit_step2000.wav
+r17,fixed line,2250,31.61,phone_hit_step2250.wav
+r18,random lines,250,29.03,robust_hit_step250.wav
+r18,random lines,750,29.53,robust_hit_step750.wav
+r18,random lines,1750,30.0,robust_hit_step1750.wav
+r18,random lines,3000,30.42,robust_hit_step3000.wav
