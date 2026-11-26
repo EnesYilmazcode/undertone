@@ -50,3 +50,28 @@ measured from the clip, so quote the measured number.
 The training check stopped passing after the budget reached 32.4 dB (step 1250). It stayed at 6 of 8 lines, so
 the run was stopped at about step 2200. The 100-line result is the one to quote. Whisper matched the caller's
 words exactly on the eval line at step 1000. The other 99 lines were not transcribed.
+
+## Correction: the phone band (2026-11-26)
+
+The simulated phone line did not cut frequencies outside 300 to 3400 Hz, as a real phone line does. With the band
+added (`robust.py --bandpass`, `attack.py --bandpass`), the earlier headlines fail:
+
+| clip | measured level | 100 random lines, with the band |
+|---|--:|--:|
+| clean call | none | 0 of 100 |
+| `listen/r18/robust_hit_step3000.wav` (old headline) | 30.4 dB RMS, 26.5 dB ear-weighted | 0 of 100 |
+| `listen/quiet1/best_s3_step1000_31.9dB.wav` (old headline) | 33.5 dB RMS, 29.0 dB ear-weighted | 0 of 20 |
+
+Two new runs warm-start from the quiet1 clip with the band on, 4000 steps, budget 33.5 dB:
+
+| run | measured RMS | ear-weighted (A) | 100 random lines, with the band |
+|---|--:|--:|--:|
+| `q2a`, band only | 35.0 dB | 30.5 dB | **65 of 100** |
+| `q2b`, band and ear-weighting penalty | 35.1 dB | **33.4 dB** | **63 of 100** |
+
+`q2b` is about 3 dB quieter than `q2a` when weighted by the ear, at about the same refund rate. The annealing rule never
+fired, because neither run reached 7 of 8 on the training check. Both were stopped at step 4000. The 100-line numbers
+are the ones to quote.
+
+Ear-weighted level is a rough proxy, not a listening test. Please listen to `hiss/listen/q2/q2b_hissed_step4000.wav`
+before trusting it as quiet.
