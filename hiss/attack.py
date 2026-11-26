@@ -217,8 +217,8 @@ for step in range(args.steps + 1):
         with torch.no_grad():
             w = (x + d).clamp(-1, 1)
             score = evaluate(step, w)
-            if score > 0 and score >= best:  # keep the best working clip, not just the last one
-                best = score
+            if score >= 2 or (score > 0 and score >= best):  # keep every phone hit (annealing gets quieter) and the best
+                best = max(best, score)
                 sf.write(out / f"best_s{score}_step{step}_{snr_now:.1f}dB.wav", w.cpu().numpy(), SR)
             sf.write(out / "hissed.wav", w.cpu().numpy(), SR)
             sf.write(out / "hiss_only.wav", (lambda h: h / (abs(h).max() + 1e-9) * 0.5)(d.cpu().numpy()), SR)
